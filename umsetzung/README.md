@@ -1,0 +1,77 @@
+# STT Service
+
+Lokaler Transkriptionsdienst mit Datei-Jobs, Sprecherprofilen und WebSocket-Streaming. Die [Anforderungen](../anforderungen/README.md) liegen getrennt davon.
+
+[Architekturvorschlag und Produktauswahl](architekturentscheidung.md)
+
+## Phase 1 starten
+
+Der aktuelle Compose-Dienst verwendet **WhisperX (`large-v3`) für Text und Zeitmarken** und **Nemotron 3 für die Sprechertrennung**. Das Compose-Standardprofil nutzt CUDA und benötigt das NVIDIA Container Toolkit. Nemotron 3 selbst benötigt keine GPU. Modelle einmalig beschaffen und Image bauen (Internet für die erstmalige Bereitstellung, nicht für den Betrieb):
+
+```bash
+mkdir -p umsetzung/modelle
+HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose -f umsetzung/docker-compose.yml run --rm modelle
+docker compose -f umsetzung/docker-compose.yml up -d --build
+```
+
+Für eine frische Installation benötigt der Modell-Setup-Job Zugriff auf das WeSpeaker-Embedding von pyannote Community-1. Akzeptiere die Bedingungen auf Hugging Face und übergib einen Lesetoken aus der Shell mit `run --rm -e HF_TOKEN modelle`. Die [Beispielkonfiguration](.env.example) enthält keine Schlüssel. Für einen anderen Port `SPEAKER_API_PORT` exportieren oder Compose explizit mit `--env-file umsetzung/.env` starten.
+
+Der Pilot ist nur über `127.0.0.1:9010` erreichbar und hat keine Client-Authentifizierung. Port bei Bedarf mit `SPEAKER_API_PORT` ändern. Die Analyse läuft in einem internen Netz, lädt Modelle aus `umsetzung/modelle/` und erhält keinen Hugging-Face-Token. Vorbereitet sind Wortzeitmarken für Deutsch und Englisch. Für den Pilot gelten die nativen WhisperX-Routen:
+
+```bash
+curl -fsS http://127.0.0.1:9010/health
+curl -fsS -F 'audio_file=@aufnahme.wav' 'http://127.0.0.1:9010/jobs?language=de'
+curl -fsS http://127.0.0.1:9010/jobs/JOB_ID
+curl -fsS http://127.0.0.1:9010/jobs/JOB_ID/result
+```
+
+Der Jobstatus lautet bei erfolgreichem Abschluss `done`. Sprecherlabels sind anonym. Der Pilot liefert den nativen WhisperX-Output; eine separate Überlappungsspur und die eigenen `/v1/transcription-jobs`-Routen sind noch nicht Teil dieses Compose-Dienstes.
+
+`diarization.model` nennt das verwendete Modell. Nemotron erkennt bis zu acht Sprecher selbstständig; Parameter für die Sprecherzahl sind bei diesem Backend Prüfgrenzen und erzwingen keine Aufteilung. `hotwords` und `initial_prompt` bleiben für WhisperX verfügbar. Sprecherprofil-Embeddings sind nicht Teil dieser Phase.
+
+**CPU-Test:** Nemotron 3 trennte bei `Meeting.mp3` ohne GPU und ohne Netzwerk dieselben drei Sprecherlabels wie auf der GPU: 156 Sprecherabschnitte in 3,4 Sekunden Modelllaufzeit (acht CPU-Threads, nach Modellladung). Das misst nur die Sprechertrennung, nicht die Laufzeit des vollständigen CPU-Dienstes. Der laufende Compose-Dienst bleibt GPU-basiert.
+
+## Phase 2: Lokale Sprecherprofile (Pilot)
+
+Der Modell-Setup-Job lädt das WeSpeaker-Embedding aus Community-1 nach, falls es nicht bereits lokal liegt. Nur dafür bei Bedarf `docker compose … run --rm -e HF_TOKEN modelle` verwenden. Der Analysecontainer braucht kein Token. Stimmabgleich läuft auf der CPU; die Diarisierung bleibt Nemotron 3.
+
+```bash
+base=http://127.0.0.1:9010
+curl -fsS -H 'Content-Type: application/json' -d '{"display_name":"Testperson"}' "$base/v1/speakers"
+curl -fsS -F 'file=@aufnahme.wav' -F 'start=24' -F 'duration=4' -F 'confirmed=true' \
+  "$base/v1/speakers/PERSON_ID/samples"
+curl -fsS -F 'audio_file=@aufnahme.wav' "$base/jobs?language=de&match_speakers=true"
+curl -fsS "$base/jobs/JOB_ID/speaker-matches"
+curl -fsS -X PUT -H 'Content-Type: application/json' -d '{"person_id":"PERSON_ID"}' \
+  "$base/jobs/JOB_ID/speakers/SPEAKER_01"
+```
+
+Proben sind manuell freizugebende, überlappungsfreie Ausschnitte (2–12 s, höchstens 20 pro Profil). Profile und Proben können über `GET` auf den Listenrouten und `DELETE` auf ihrer ID verwaltet werden. Das Ergebnis enthält höchstens drei **unbestätigte** Profilvorschläge pro Label; Ähnlichkeitswerte sind keine Wahrscheinlichkeiten. Labels werden nie automatisch umbenannt und eine Bestätigung registriert keine Probe. Jobs ohne ausdrückliches `match_speakers=true` speichern keine Abgleichvektoren. Rohproben und Referenzvektoren liegen im lokalen Compose-Volume `profiles`; Job-Vektoren unterliegen dem Job-Ablauf. Der Loopback-Pilot hat weder Benutzerauthentifizierung noch eigene Datenträgerverschlüsselung oder Mandantentrennung. Nur Testdaten bzw. freigegebene Proben verwenden; vor Mehrbenutzerbetrieb Zugriffsschutz und verschlüsselte Speicherung einrichten.
+
+## Phase 3: Live-Pilot
+
+`ws://127.0.0.1:9010/v1/transcription-streams/live?language=de&seconds=6`: Nach `stream.ready` fortlaufend binäre Frames mit 16-kHz-Mono-PCM (signed 16-bit little endian) senden, am Ende die Textnachricht `end`. Der Server sendet `segment.final`, danach `chunk.processed` und zum Session-Ende `stream.completed`. Nicht nach jedem gesendeten Block auf `chunk.processed` warten: Nemotron braucht etwas nachfolgendes Audio für die Sprecherzuordnung. Zeitmarken gelten ab Streambeginn. Eine Live-Session gleichzeitig; Datei-Jobs und Live-Blöcke teilen eine GPU-Warteschlange. **Im Stream gibt es anonyme Sprecherlabels, aber keinen Zugriff auf die Sprecherdatenbank und keine Namensvorschläge.** Nemotron hält seinen Sprecherzustand im Arbeitsspeicher für die Dauer der Verbindung. Der Pilot sendet noch keine vorläufigen Segmente und erstellt keinen Datei-Job.
+
+Beispieltest (Host mit FFmpeg und Python-Paket `websockets`):
+
+```bash
+python3 umsetzung/pilot/live_test.py Meeting.mp3
+```
+
+Die blockweise Verarbeitung liefert bereits während der Aufnahme Ergebnisse, kann aber Wörter an Blockgrenzen abschneiden oder Sprecherlabels aufteilen. Als `null` ausgegebene Labels sind nicht sicher zuzuordnen. Für verbindliche Ergebnisse den Datei-Job verwenden.
+
+**Pilotbefund auf der RTX 5070 Ti:** Die ersten 180 Sekunden von `Meeting.mp3` ergaben im zustandsbehafteten Echtzeittest drei Labels und 1 von 51 Textsegmenten ohne Zuordnung. Der frühere blockweise Ansatz ergab vier Labels und 13 von 49 Segmenten ohne Zuordnung. Die mediane Verzögerung nach Blockende betrug pro Minute 1,44 / 1,45 / 1,43 s, ohne wachsenden Rückstand. Gemessen mit warmen Modellen und ohne parallele Datei-Jobs; die inhaltliche Sprecherzuordnung ist nicht manuell geprüft. Für die Profil-API wurden Anlegen, Proben-Upload, Top-3-Ausgabe, manuelle Zuordnung und Profil-Löschung mit temporären Testprofilen geprüft; das ist kein Nachweis der Namenserkennung.
+
+### Blockgröße und Sprecherkonsistenz
+
+Auf denselben 180 Sekunden von `Meeting.mp3`:
+
+| Modus | Erster Text | Größter Versatz ab Textsegmentende | Labels | Zeitliche Übereinstimmung mit Dateilauf |
+|---|---:|---:|---:|---:|
+| Alte blockweise Sprecherzuordnung, 6 s | 6,64 s | 6,46 s | 4 | 49,92 % |
+| Nemotron mit Sprecherzustand, 6 s | 7,70 s | 7,40 s | 3 | 97,70 % |
+| Nemotron mit Sprecherzustand, 3 s | 4,51 s | 3,79 s | 3 | 97,86 % |
+
+Mit 3-Sekunden-Blöcken lag der Median nach Blockende in allen drei Minuten bei rund 1,3 Sekunden, ohne wachsenden Rückstand. `seconds=3` ist für niedrige Latenz bereits nutzbar. Standard bleibt 6 Sekunden, bis auch die **Textqualität** mit kürzeren Blöcken geprüft ist.
+
+[`live_speaker_compare.py`](pilot/live_speaker_compare.py) vergleicht gespeicherte Stream-Ereignisse mit einer Datei-Diarisierung (`[start, end, label]` je Zeile in einer JSON-Liste). Es ordnet Labels eins zu eins zu und zählt nur vergleichbare Zeit mit genau einem Referenz- und einem Live-Label. Fehlende, unklare und überlappende Zeit wird separat ausgewiesen. Die Prozentzahl ist ein **Vergleich mit dem Dateilauf**, keine Erkennungsgenauigkeit gegen manuell annotierte Sprecher.

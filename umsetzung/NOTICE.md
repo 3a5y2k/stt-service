@@ -1,0 +1,5 @@
+# Drittkomponenten und Modelllizenzen
+
+Das Container-Image basiert auf [WhisperX ASR Service v0.5.0](https://github.com/murtaza-nasir/whisperx-asr-service/tree/v0.5.0) und passt dessen Pipeline im abgeleiteten Image an. Der upstream Quellcode ist MIT-lizenziert, Copyright (c) 2025 WhisperX ASR Service. Der [vollständige Lizenztext](https://github.com/murtaza-nasir/whisperx-asr-service/blob/v0.5.0/LICENSE) gilt weiterhin für diese Komponente.
+
+Weitere Bestandteile: [WhisperX](https://github.com/m-bain/whisperX) (BSD-4-Clause), [Whisper](https://github.com/openai/whisper) (MIT), [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (MIT) und [pyannote.audio](https://github.com/pyannote/pyannote-audio) (MIT). Modelle und Container-Images werden nicht in dieses Repository aufgenommen. Für [Nemotron 3 Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization) gilt OpenMDW 1.1, für [pyannote Community-1](https://huggingface.co/pyannote/speaker-diarization-community-1) CC BY 4.0. Details zu weiteren Gewichten stehen bei den jeweiligen Anbietern.
