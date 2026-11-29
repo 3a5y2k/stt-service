@@ -6,6 +6,8 @@ import json
 import os
 import sqlite3
 import uuid
+from collections import Counter, defaultdict
+from math import ceil
 
 import numpy as np
 import torch
@@ -63,28 +65,60 @@ def embed(samples):
     return unit(np.asarray(raw).reshape(-1))
 
 
+def clean_spans(turns, lo, hi):
+    """Merge same-speaker overlaps and exclude cross-speaker overlaps."""
+    events = defaultdict(Counter)
+    for a, b, label in turns:
+        a, b = max(lo, a), min(hi, b)
+        if a < b:
+            events[a][label] += 1
+            events[b][label] -= 1
+    active = Counter()
+    spans = defaultdict(list)
+    previous = lo
+    for t, changes in sorted(events.items()):
+        if previous < t and len(active) == 1:
+            label = next(iter(active))
+            group = spans[label]
+            if group and group[-1][1] == previous:
+                group[-1] = (group[-1][0], t)
+            else:
+                group.append((previous, t))
+        active.update(changes)
+        for label in changes:
+            if not active[label]:
+                del active[label]
+        previous = t
+    return spans
+
+
 def embedding_windows(audio, turns, interval=None):
-    """Use only portions with no competing speaker, capped per label."""
-    if interval is not None:
-        lo, hi = interval
-        turns = [(max(lo, a), min(hi, b), label) for a, b, label in turns if b > lo and a < hi]
-    grouped = {}
-    for start, end, speaker in sorted(turns, key=lambda t: t[1] - t[0], reverse=True):
-        if end - start < 2.1:
-            continue
-        if len(grouped.get(speaker, [])) >= 12:
-            continue
-        portions = [(start + .05, end - .05)]
-        for a, b, other in turns:
-            if other != speaker and b > start and a < end:
-                portions = [(x, y) for l, r in portions
-                            for x, y in ((l, min(r, a)), (max(l, b), r)) if y > x]
-        grouped.setdefault(speaker, []).extend(portions)
+    """Collect up to three usable windows from distinct speech spans first."""
+    lo, hi = interval if interval is not None else (0, len(audio) / RATE)
+    grouped = clean_spans(turns, max(0, lo), min(hi, len(audio) / RATE))
     output = {}
     for label, spans in grouped.items():
+        if not label:
+            continue
+        groups = []
+        for a, b in sorted(spans, key=lambda span: span[1] - span[0], reverse=True)[:12]:
+            start, end = ceil((a + .05) * RATE), int((b - .05) * RATE)
+            if end - start < 2 * RATE:
+                continue
+            count = ceil((end - start) / (8 * RATE))
+            edges = [start + (end - start) * i // count for i in range(count + 1)]
+            groups.append(iter(zip(edges, edges[1:])))
         vectors = []
-        for a, b in sorted(set(spans), key=lambda span: span[1] - span[0], reverse=True)[:3]:
-            x = embed(audio[max(0, int(a * RATE)): int(b * RATE)])
+        attempts = 0
+        while groups and len(vectors) < 3 and attempts < 12:
+            group = groups.pop(0)
+            span = next(group, None)
+            if span is None:
+                continue
+            groups.append(group)
+            a, b = span
+            attempts += 1
+            x = embed(audio[a:b])
             if x is not None:
                 vectors.append(x)
         if vectors:

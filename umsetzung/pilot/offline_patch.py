@@ -2,6 +2,15 @@
 
 from pathlib import Path
 
+# Upstream's shell wrapper wipes all job directories on each container start.
+# The application already runs an age-limited sweep and recovers saved state.
+entrypoint = Path('/workspace/entrypoint.sh')
+source = entrypoint.read_text()
+key = 'python3 -m app.audio_io --all || true'
+if source.count(key) != 1:
+    raise RuntimeError('Upstream startup cleanup changed; review job retention')
+entrypoint.write_text(source.replace(key, '# Managed by the application job TTL and recovery.', 1))
+
 path = Path("/workspace/app/pipeline.py")
 source = path.read_text()
 for old, new in (
@@ -34,6 +43,27 @@ path.write_text(source)
 path = path.with_name("main.py")
 source = path.read_text()
 for old, new in (
+    ('''    preload_whisper_model("startup")
+    yield''', '''    preload_whisper_model("startup")
+    from asyncio import create_task, sleep, CancelledError
+    from contextlib import suppress
+
+    async def remove_expired_jobs():
+        while True:
+            try:
+                get_jobs().store.forget_expired()
+            except Exception:
+                logger.exception("Periodic job cleanup failed")
+            await sleep(60)
+
+    cleanup = create_task(remove_expired_jobs()) if jobs_mod.async_jobs_enabled() else None
+    try:
+        yield
+    finally:
+        if cleanup is not None:
+            cleanup.cancel()
+            with suppress(CancelledError):
+                await cleanup'''),
     ('    params = {\n        "model": model,\n', '''    if (match_start is None) != (match_end is None):
         raise HTTPException(422, "Für die Sprechersuche Start und Ende angeben")
     if match_start is not None:

@@ -4,6 +4,8 @@ Lokaler Transkriptionsdienst mit Datei-Jobs, Sprecherprofilen und WebSocket-Stre
 
 [Architekturvorschlag und Produktauswahl](architekturentscheidung.md)
 
+[STT-Testreihe für deutschsprachige Aufnahmen](asr-benchmark.md)
+
 ## Phase 1 starten
 
 Der Compose-Dienst verwendet **WhisperX (`large-v3`) für Text und Zeitmarken** und **Nemotron 3 für die Sprechertrennung**. Standardmäßig läuft alles auf der CPU, Whisper in `int8`. Die GPU-Variante nutzt CUDA und Whisper in `float16` und benötigt das NVIDIA Container Toolkit. Beide Varianten nutzen dasselbe Container-Image und dieselben lokalen Modellgewichte; beim CPU-Start wird keine GPU durchgereicht. Modelle einmalig beschaffen und Image bauen (Internet für die erstmalige Bereitstellung, nicht für den Betrieb):
@@ -21,6 +23,8 @@ docker compose -f umsetzung/docker-compose.yml -f umsetzung/compose.gpu.yml up -
 ```
 
 Zum Zurückschalten auf CPU wieder nur die Hauptdatei verwenden. Port, API und Datenvolumes bleiben gleich; dabei wird der Analysecontainer neu gestartet.
+
+**Aufbewahrung:** Abgeschlossene Datei-Jobs mit Transkripten werden nach fünf Tagen automatisch gelöscht. Die zur Analyse dekodierte Arbeitskopie wird bereits am Jobende entfernt. Gespeicherte Stimmproben liegen im separaten Profilvolume und verfallen nicht automatisch. Dateikopien in anderen Anwendungen wie OWI sind davon nicht betroffen.
 
 Für eine frische Installation benötigt der Modell-Setup-Job Zugriff auf das WeSpeaker-Embedding von pyannote Community-1. Akzeptiere die Bedingungen auf Hugging Face und übergib einen Lesetoken aus der Shell mit `run --rm -e HF_TOKEN modelle`. Die [Beispielkonfiguration](.env.example) enthält keine Schlüssel. Für einen anderen Port `SPEAKER_API_PORT` exportieren oder Compose explizit mit `--env-file umsetzung/.env` starten.
 

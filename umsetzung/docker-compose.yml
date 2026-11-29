@@ -31,6 +31,8 @@ services:
       DIARIZE_ON_ERROR: fail
       RESEGMENT_BY_SPEAKER: 'true'
       JOB_DIR: /jobs
+      JOB_TTL_SECONDS: '432000'
+      JOB_RESULT_TTL_SECONDS: '432000'
       MAX_ASYNC_JOBS: '4'
       MAX_AUDIO_SECONDS: '7200'
       MAX_FILE_SIZE_MB: '500'
