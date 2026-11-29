@@ -63,8 +63,11 @@ def embed(samples):
     return unit(np.asarray(raw).reshape(-1))
 
 
-def embedding_windows(audio, turns):
+def embedding_windows(audio, turns, interval=None):
     """Use only portions with no competing speaker, capped per label."""
+    if interval is not None:
+        lo, hi = interval
+        turns = [(max(lo, a), min(hi, b), label) for a, b, label in turns if b > lo and a < hi]
     grouped = {}
     for start, end, speaker in sorted(turns, key=lambda t: t[1] - t[0], reverse=True):
         if end - start < 2.1:
@@ -89,19 +92,24 @@ def embedding_windows(audio, turns):
     return output
 
 
-def enroll(person_id, samples):
+def enroll(person_id, samples, sample_id=None):
     vector = embed(samples)
     if vector is None:
         raise ValueError('at least two seconds of usable single-speaker audio required')
-    sample_id = uuid.uuid4().hex
     with db() as conn:
         if not conn.execute('SELECT 1 FROM profiles WHERE id=?', (person_id,)).fetchone():
             return None
-        if conn.execute('SELECT count(*) FROM samples WHERE person_id=?', (person_id,)).fetchone()[0] >= 20:
-            raise ValueError('maximum of 20 samples per profile')
         pcm = np.clip(samples * 32768, -32768, 32767).astype('<i2').tobytes()
-        conn.execute('INSERT INTO samples VALUES (?,?,?,?,?,?)',
-                     (sample_id, person_id, len(samples) / RATE, VERSION, json.dumps(vector.tolist()), pcm))
+        values = (len(samples) / RATE, VERSION, json.dumps(vector.tolist()), pcm)
+        if sample_id is not None:
+            if not conn.execute('UPDATE samples SET seconds=?,model=?,vector=?,pcm=? WHERE id=? AND person_id=?',
+                                (*values, sample_id, person_id)).rowcount:
+                return None
+        else:
+            if conn.execute('SELECT count(*) FROM samples WHERE person_id=?', (person_id,)).fetchone()[0] >= 20:
+                raise ValueError('maximum of 20 samples per profile')
+            sample_id = uuid.uuid4().hex
+            conn.execute('INSERT INTO samples VALUES (?,?,?,?,?,?)', (sample_id, person_id, *values))
     return sample_id
 
 

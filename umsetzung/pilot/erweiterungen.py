@@ -1,11 +1,14 @@
 """Phase 2 profile API and Phase 3 local WebSocket pilot."""
 
 import asyncio
+from contextlib import asynccontextmanager
+import io
 import logging
 import subprocess
 import tempfile
 import time
 import uuid
+import wave
 from pathlib import Path
 
 import numpy as np
@@ -13,13 +16,14 @@ import pandas as pd
 import torch
 import whisperx
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile, WebSocket
+from fastapi.responses import Response
 from pydantic import BaseModel, StringConstraints
 from typing import Annotated
 
 from app import jobs as jobs_mod, pipeline
-from app.queue import run_in_queue
+from app.queue import run_in_queue, run_live_in_queue
 from app.nemotron_diarize import NemotronStream
-from app.sprecherprofile import RATE, VERSION, db, enroll, rank
+from app.sprecherprofile import RATE, VERSION, db, embed, embedding_windows, enroll, rank
 
 router = APIRouter()
 log = logging.getLogger(__name__)
@@ -74,6 +78,19 @@ def delete_sample(person_id: str, sample_id: str):
             raise HTTPException(404, 'Probe nicht vorhanden')
 
 
+@router.get('/v1/speakers/{person_id}/samples/{sample_id}/audio')
+def sample_audio(person_id: str, sample_id: str):
+    with db() as conn:
+        row = conn.execute('SELECT pcm FROM samples WHERE person_id=? AND id=?', (person_id, sample_id)).fetchone()
+    if row is None:
+        raise HTTPException(404, 'Probe nicht vorhanden')
+    buf = io.BytesIO()
+    with wave.open(buf, 'wb') as w:
+        w.setparams((1, 2, RATE, 0, 'NONE', 'not compressed'))
+        w.writeframes(row['pcm'])
+    return Response(buf.getvalue(), media_type='audio/wav', headers={'Cache-Control': 'no-store'})
+
+
 def decode_sample(path, start, seconds):
     # Input protocols limited to the local uploaded file; never fetch media URLs.
     args = ['ffmpeg', '-nostdin', '-v', 'error', '-protocol_whitelist', 'file', '-ss', str(start),
@@ -82,13 +99,8 @@ def decode_sample(path, start, seconds):
     return np.frombuffer(result.stdout, dtype='<i2').astype(np.float32) / 32768
 
 
-@router.post('/v1/speakers/{person_id}/samples', status_code=201)
-async def add_sample(person_id: str, file: UploadFile = File(...),
-                     start: float = Form(0, ge=0, le=7200),
-                     duration: float = Form(12, ge=2, le=12), confirmed: bool = Form(False)):
-    if not confirmed:
-        raise HTTPException(422, 'Freigabe einer sauberen Einsprecherprobe erforderlich (confirmed=true)')
-    with tempfile.TemporaryDirectory(prefix='speaker-enrollment-') as tmp:
+async def uploaded_clip(file, start, duration):
+    with tempfile.TemporaryDirectory(prefix='speaker-clip-') as tmp:
         path = Path(tmp) / 'upload'
         size = 0
         with path.open('wb') as f:
@@ -98,13 +110,124 @@ async def add_sample(person_id: str, file: UploadFile = File(...),
                     raise HTTPException(413, 'Datei zu groß; bitte einen Ausschnitt hochladen')
                 f.write(chunk)
         try:
-            samples = await asyncio.to_thread(decode_sample, path, start, duration)
-            sample_id = await run_in_queue(enroll, person_id, samples)
-        except (subprocess.SubprocessError, ValueError) as exc:
-            raise HTTPException(422, 'Keine verwertbare Einsprecherprobe') from exc
-    if sample_id is None:
-        raise HTTPException(404, 'Profil nicht vorhanden')
-    return {'sample_id': sample_id, 'model': VERSION, 'seconds': len(samples) / RATE}
+            return await asyncio.to_thread(decode_sample, path, start, duration)
+        except subprocess.SubprocessError as exc:
+            raise HTTPException(422, 'Keine verwertbare Audiospur') from exc
+
+
+def check_voice(samples):
+    if len(samples) < RATE * 2:
+        return 'insufficient_audio'
+    turns = pipeline.load_diarize_pipeline().turns(samples)
+    active = {}
+    for a, b, label in turns:
+        active[label] = active.get(label, 0) + max(0, min(b, len(samples) / RATE) - a)
+    if not active or max(active.values()) < 2:
+        return 'insufficient_audio'
+    # Ignore brief glitches, but reject another voice or meaningful overlap.
+    if sum(value >= .25 for value in active.values()) > 1 or any(
+        min(b, y) - max(a, x) >= .12 for i, (a, b, k) in enumerate(turns)
+        for x, y, other in turns[i + 1:] if k != other
+    ):
+        return 'multiple_speakers'
+    return None
+
+
+def identify(samples):
+    issue = check_voice(samples)
+    if issue:
+        return {'status': issue, 'candidates': []}
+    vector = embed(samples)
+    if vector is None:
+        return {'status': 'insufficient_audio', 'candidates': []}
+    return rank(['clip'], {'clip': [vector]})['clip']
+
+
+@router.post('/v1/speaker-matches')
+async def match_clip(file: UploadFile = File(...), start: float = Form(0, ge=0, le=7200),
+                     duration: float | None = Form(None, ge=2, le=10)):
+    samples = await uploaded_clip(file, start, duration if duration is not None else 10.2)
+    if len(samples) > 10 * RATE:
+        raise HTTPException(422, 'Für den Abgleich einen Ausschnitt von höchstens 10 Sekunden angeben')
+    result = await run_in_queue(identify, samples)
+    return {**result, 'model': VERSION, 'score_type': 'cosine_similarity', 'calibrated': False}
+
+
+async def interval_audio(file, duration):
+    # The caller submits only the cut audio, starting at sample zero.
+    samples = await uploaded_clip(file, 0, duration)
+    if len(samples) < max(2, duration - .05) * RATE:
+        raise HTTPException(422, 'Das Zeitintervall reicht über das Ende der Aufnahme hinaus')
+    return samples
+
+
+def identify_interval(samples, start, turns=None):
+    if turns is None:
+        turns = pipeline.load_diarize_pipeline().turns(samples)
+        offset = 0
+    else:
+        offset = start
+    length = len(samples) / RATE
+    clipped = [(max(0, a - offset), min(length, b - offset), label) for a, b, label in turns
+               if label and min(length, b - offset) > max(0, a - offset)]
+    matches = rank([label for _, _, label in clipped], embedding_windows(samples, clipped))
+    for label, result in matches.items():
+        result['segments'] = [{'start': round(a + start, 3), 'end': round(b + start, 3)}
+                              for a, b, speaker in clipped if speaker == label]
+    return {'speaker_matches': matches, 'model': VERSION, 'score_type': 'cosine_similarity', 'calibrated': False}
+
+
+@router.post('/v1/speaker-matches/interval')
+async def match_interval(file: UploadFile = File(...), start: float = Form(0, ge=0, le=7200),
+                         duration: float = Form(..., ge=2, le=60)):
+    if start + duration > 7200.001:
+        raise HTTPException(422, 'Zeitintervall liegt außerhalb des zulässigen Bereichs')
+    samples = await interval_audio(file, duration)
+    return await run_in_queue(identify_interval, samples, start)
+
+
+@router.get('/v1/speaker-matches/interval')
+def interval_capabilities():
+    return {'job_match_interval': True}
+
+
+def enroll_checked(person_id, samples, sample_id):
+    issue = check_voice(samples)
+    if issue:
+        raise HTTPException(422, 'Mehrere Stimmen erkannt' if issue == 'multiple_speakers' else 'Zu wenig verwertbare Sprache')
+    try:
+        return enroll(person_id, samples, sample_id)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+async def save_sample(person_id, file, start, duration, confirmed, sample_id=None):
+    if not confirmed:
+        raise HTTPException(422, 'Freigabe einer sauberen Einsprecherprobe erforderlich (confirmed=true)')
+    samples = await uploaded_clip(file, start, duration)
+    saved = await run_in_queue(enroll_checked, person_id, samples, sample_id)
+    if saved is None:
+        raise HTTPException(404, 'Profil oder Probe nicht vorhanden')
+    return {'sample_id': saved, 'model': VERSION, 'seconds': len(samples) / RATE}
+
+
+@router.post('/v1/speakers/{person_id}/samples', status_code=201)
+async def add_sample(person_id: str, file: UploadFile = File(...), start: float = Form(0, ge=0, le=7200),
+                     duration: float = Form(12, ge=2, le=12), confirmed: bool = Form(False)):
+    return await save_sample(person_id, file, start, duration, confirmed)
+
+
+@router.put('/v1/speakers/{person_id}/samples/{sample_id}')
+async def replace_sample(person_id: str, sample_id: str, file: UploadFile = File(...),
+                         start: float = Form(0, ge=0, le=7200), duration: float = Form(12, ge=2, le=12),
+                         confirmed: bool = Form(False)):
+    return await save_sample(person_id, file, start, duration, confirmed, sample_id)
+
+
+@router.get('/jobs/{job_id}/speaker-turns')
+def job_turns(job_id: str):
+    job, _, _ = job_labels(job_id)
+    return {'turns': job.load_result()['result'].get('_speaker_turns')}
 
 
 def job_labels(job_id):
@@ -128,7 +251,20 @@ def job_matches(job_id: str):
         assignments = {r['label']: {'person_id': r['id'], 'display_name': r['name']} for r in conn.execute(
             'SELECT a.label,p.id,p.name FROM assignments a JOIN profiles p ON p.id=a.person_id WHERE a.job_id=?', (job_id,))}
     return {'job_id': job_id, 'speaker_matches': rank(labels, vectors) if job.params.get('match_speakers') else None,
+            'match_interval': job.params.get('match_interval'),
             'confirmed_assignments': assignments}
+
+
+@router.post('/jobs/{job_id}/speaker-matches/interval')
+async def match_job_interval(job_id: str, file: UploadFile = File(...), start: float = Form(..., ge=0, le=7200),
+                             duration: float = Form(..., ge=2, le=60)):
+    data = job_turns(job_id)
+    if data['turns'] is None:
+        raise HTTPException(409, 'Für diesen Auftrag sind keine Sprechersegmente verfügbar')
+    if start + duration > 7200.001:
+        raise HTTPException(422, 'Zeitintervall liegt außerhalb des zulässigen Bereichs')
+    samples = await interval_audio(file, duration)
+    return await run_in_queue(identify_interval, samples, start, data['turns'])
 
 
 @router.put('/jobs/{job_id}/speakers/{label}')
@@ -198,9 +334,9 @@ async def live(ws: WebSocket, seconds: int = Query(6, ge=3, le=8),
                     await ws.close(code=1008)
                     return
                 if state is None and data:
-                    state = NemotronStream(await run_in_queue(pipeline.load_diarize_pipeline))
+                    state = NemotronStream(await run_live_in_queue(pipeline.load_diarize_pipeline))
                 if state is not None and (end or len(state.pending) + len(data) >= 2 * state.chunk_samples):
-                    chunks = await run_in_queue(state.push, data or b'', end)
+                    chunks = await run_live_in_queue(state.push, data or b'', end)
                     if chunks:
                         logits = torch.cat(chunks if logits is None else [logits, *chunks], dim=1)
                 elif state is not None:
@@ -214,7 +350,7 @@ async def live(ws: WebSocket, seconds: int = Query(6, ge=3, le=8),
                         turns = [(a, min(b, block_seconds), label) for a, b, label in state.turns(logits[:, :frames])
                                  if a < block_seconds]
                         logits = logits[:, frames:].clone()
-                    segments = await run_in_queue(live_block, pcm, turns, language, hotwords or None)
+                    segments = await run_live_in_queue(live_block, pcm, turns, language, hotwords or None)
                     for segment in segments:
                         counter += 1
                         await ws.send_json({'type': 'segment.final', 'segment_id': counter,

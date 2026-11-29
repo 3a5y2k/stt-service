@@ -1,0 +1,7 @@
+services:
+  analyse:
+    gpus: all
+    environment:
+      DEVICE: cuda
+      COMPUTE_TYPE: float16
+      BATCH_SIZE: '4'

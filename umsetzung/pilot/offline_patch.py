@@ -34,25 +34,49 @@ path.write_text(source)
 path = path.with_name("main.py")
 source = path.read_text()
 for old, new in (
-    ('    params = {\n        "model": model,\n', '    params = {\n        "model": model,\n        "diarization_model": "nemotron-3@52a4326",\n        "match_speakers": match_speakers,\n'),
+    ('    params = {\n        "model": model,\n', '''    if (match_start is None) != (match_end is None):
+        raise HTTPException(422, "Für die Sprechersuche Start und Ende angeben")
+    if match_start is not None:
+        if not match_speakers or not should_diarize or not 2 <= round(match_end - match_start, 3) <= 60:
+            raise HTTPException(422, "Das Suchintervall muss 2–60 Sekunden lang sein und Sprecherprofile müssen aktiviert sein")
+    params = {
+        "model": model,
+        "diarization_model": "nemotron-3@52a4326",
+        "match_speakers": match_speakers,
+        **({"match_interval": [match_start, match_end]} if match_start is not None else {}),
+'''),
     ('    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),',
-     '    match_speakers: bool = Query(False),\n    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),'),
+     '''    match_speakers: bool = Query(False),
+    match_start: Optional[float] = Query(None, ge=0, le=7200),
+    match_end: Optional[float] = Query(None, gt=0, le=7200),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),'''),
     ('    return run_pipeline(load_pcm(pcm_path), **kwargs)', '''    audio = load_pcm(pcm_path)
     match = kwargs.pop("match_speakers", False)
+    interval = kwargs.pop("match_interval", None)
     result, embeddings = run_pipeline(audio, **kwargs)
     if match and kwargs.get("should_diarize", True):
         from app.sprecherprofile import embedding_windows
-        result["_profile_vectors"] = embedding_windows(audio, result.pop("_speaker_turns", []))
-    else:
-        result.pop("_speaker_turns", None)
+        result["_profile_vectors"] = embedding_windows(audio, result.get("_speaker_turns", []), interval)
     return result, embeddings'''),
-    ('        hotwords=params.get("hotwords"),', '        hotwords=params.get("hotwords"),\n        match_speakers=params.get("match_speakers", False),'),
+    ('        hotwords=params.get("hotwords"),', '        hotwords=params.get("hotwords"),\n        match_speakers=params.get("match_speakers", False),\n        match_interval=params.get("match_interval"),'),
     ('app.include_router(models_router)', 'app.include_router(models_router)\nfrom app.erweiterungen import router as extensions_router\napp.include_router(extensions_router)'),
 ):
     if source.count(old) != 1:
         raise RuntimeError("Pinned upstream job API changed; review extension patch")
     source = source.replace(old, new, 1)
 compile(source, str(path), "exec")
+path.write_text(source)
+
+path = path.with_name('job_runner.py')
+source = path.read_text()
+key = '            self._controller.check_length(staging.duration)\n'
+if source.count(key) != 1:
+    raise RuntimeError('Upstream job staging changed')
+source = source.replace(key, key + '''            interval = params.get("match_interval")
+            if interval and interval[1] > staging.duration + .001:
+                raise audio_io.AudioDecodeError("Das Suchintervall reicht über das Ende der Aufnahme hinaus")
+''')
+compile(source, str(path), 'exec')
 path.write_text(source)
 
 path = path.with_name('pipeline.py')
