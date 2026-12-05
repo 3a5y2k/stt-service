@@ -1,0 +1,9 @@
+name: stt-asr-benchmark
+services:
+  download:
+    extends: {file: compose.gpu.yml, service: download}
+    command: [download, voxtral]
+  benchmark:
+    extends: {file: compose.gpu.yml, service: voxtral}
+  benchmark-cpu:
+    extends: {file: compose.cpu-variants.yml, service: voxtral}

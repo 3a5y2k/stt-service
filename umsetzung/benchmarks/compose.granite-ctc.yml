@@ -1,0 +1,7 @@
+name: stt-asr-benchmark
+services:
+  download:
+    extends: {file: compose.cpu.yml, service: download}
+    command: [download, granite-ctc]
+  benchmark:
+    extends: {file: compose.cpu.yml, service: granite-ctc}

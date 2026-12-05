@@ -4,7 +4,7 @@ services:
   zugang:
     image: nginx:alpine
     ports:
-      - "127.0.0.1:${SPEAKER_API_PORT:-9010}:9000"
+      - "${SPEAKER_API_BIND:-0.0.0.0}:${SPEAKER_API_PORT:-9010}:9000"
     volumes:
       - ./pilot/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     networks: [zugang, offline]

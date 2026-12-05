@@ -1,0 +1,6 @@
+name: stt-asr-benchmark
+services:
+  download:
+    extends: {file: compose.cpu.yml, service: download}
+  benchmark:
+    extends: {file: compose.cpu.yml, service: parakeet}

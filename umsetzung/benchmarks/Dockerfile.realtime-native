@@ -1,0 +1,7 @@
+FROM learnedmachine/whisperx-asr-service:0.5.0-blackwell@sha256:58a95ccbacdfbbe6c30e0b7d620338929d4a071dd824f8693b98bb8b1f03e10c
+WORKDIR /benchmark
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HF_HOME=/tmp/hf HF_HUB_OFFLINE=1
+RUN python3 -m pip install --no-cache-dir 'accelerate==1.12.0' 'mistral-common[audio]==1.11.5' \
+    && python3 -c 'from transformers import VoxtralRealtimeProcessor; print(VoxtralRealtimeProcessor.from_pretrained)'
+COPY runner.py .
+ENTRYPOINT ["python3", "/benchmark/runner.py"]

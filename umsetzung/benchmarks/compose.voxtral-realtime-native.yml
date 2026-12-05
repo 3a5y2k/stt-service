@@ -1,0 +1,13 @@
+name: stt-asr-benchmark
+services:
+  download:
+    extends: {file: compose.gpu.yml, service: download}
+    command: [download, voxtral-realtime-native]
+  benchmark:
+    extends: {file: compose.gpu.yml, service: granite}
+    image: stt-asr-bench-realtime-native:local
+    build: {context: ., dockerfile: Dockerfile.realtime-native}
+    command: [run, voxtral-realtime-native]
+  benchmark-live:
+    extends: {service: benchmark}
+    command: [stream, voxtral-realtime-native]

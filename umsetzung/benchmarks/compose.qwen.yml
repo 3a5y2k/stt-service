@@ -1,0 +1,8 @@
+name: stt-asr-benchmark
+services:
+  download:
+    extends: {file: compose.gpu.yml, service: download}
+  benchmark:
+    extends: {file: compose.gpu.yml, service: qwen}
+  benchmark-cpu:
+    extends: {file: compose.cpu-variants.yml, service: qwen}

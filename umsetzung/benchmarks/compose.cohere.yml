@@ -1,0 +1,7 @@
+name: stt-asr-benchmark
+services:
+  download:
+    extends: {file: compose.cpu.yml, service: download}
+    command: [download, cohere]
+  benchmark:
+    extends: {file: compose.cpu.yml, service: cohere}

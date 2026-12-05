@@ -1,0 +1,10 @@
+FROM learnedmachine/whisperx-asr-service:0.5.0-blackwell@sha256:58a95ccbacdfbbe6c30e0b7d620338929d4a071dd824f8693b98bb8b1f03e10c
+WORKDIR /benchmark
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+# Only the Transformers inference path is used (no Gradio server or vLLM).
+RUN python3 -m pip install --no-cache-dir 'transformers==4.57.6' 'accelerate==1.12.0' \
+    'mistral-common[audio]==1.9.1' 'nagisa==0.2.11' 'librosa==0.11.0' 'soundfile==0.14.0' \
+    && python3 -m pip install --no-cache-dir --no-deps 'qwen-asr==0.0.6' \
+    && python3 -c 'from qwen_asr import Qwen3ASRModel; from transformers import AutoProcessor, VoxtralForConditionalGeneration'
+COPY runner.py .
+ENTRYPOINT ["python3", "/benchmark/runner.py"]
