@@ -78,7 +78,7 @@ Bei 9.540 MiB freiem VRAM bleiben nach Abzug von 1.024 MiB Reserve höchstens 8.
 Baseline gegen den lokalen STT-Dienst:
 
 ```bash
-python3 umsetzung/pilot/asr_benchmark.py exchange/out/asr-vergleich/manifest.json \
+python3 umsetzung/benchmarks/scoring.py exchange/out/asr-vergleich/manifest.json \
   exchange/out/asr-vergleich/whisper-gpu.json --model whisper-1
 ```
 

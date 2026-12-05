@@ -1,7 +1,10 @@
 import asyncio
+from pathlib import Path
+import sys
 import threading
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'service'))
 from inference_queue import InferenceQueue
 
 

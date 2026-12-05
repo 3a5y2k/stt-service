@@ -1,8 +1,10 @@
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from runner import allocator_budget, gpu_setup, make_paced_replay, MIB, RATE
 
 

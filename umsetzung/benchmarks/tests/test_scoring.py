@@ -1,6 +1,9 @@
+from pathlib import Path
+import sys
 import unittest
 
-from asr_benchmark import distance, summarize, words
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scoring import distance, summarize, words
 
 
 class BenchmarkTest(unittest.TestCase):

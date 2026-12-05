@@ -18,7 +18,7 @@ x-whisper: &whisper
     - "${BENCH_DATA:-../../exchange/out/asr-vergleich}:/data:ro"
     - "${BENCH_RESULTS:-../../exchange/out/asr-vergleich/results}:/results"
     - ./runner.py:/benchmark/runner.py:ro
-    - ../pilot/asr_benchmark.py:/benchmark/asr_benchmark.py:ro
+    - ./scoring.py:/benchmark/scoring.py:ro
   entrypoint: [python3, /benchmark/runner.py]
   command: [run, whisper]
 

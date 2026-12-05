@@ -220,7 +220,7 @@ def make_whisper(directory):
 
 
 def run(name, directory, paced=False):
-    import asr_benchmark as bench
+    import scoring as bench
     root = Path('/data').resolve()
     manifest = json.loads((root / 'manifest.json').read_text())
     if not manifest or len({row['id'] for row in manifest}) != len(manifest):

@@ -12,7 +12,7 @@ import urllib.error
 import urllib.request
 import wave
 
-from asr_benchmark import distance, words
+from scoring import distance, words
 from runner import MIB, MODELS, gpu_free
 
 MODEL = 'voxtral-realtime'

@@ -24,7 +24,7 @@ services:
       - "${BENCH_MODELS:-./modelle}:/models:ro"
       - "${BENCH_DATA:-../../exchange/out/asr-vergleich}:/data:ro"
       - "${BENCH_RESULTS:-../../exchange/out/asr-vergleich/results}:/results"
-      - ../pilot/asr_benchmark.py:/benchmark/asr_benchmark.py:ro
+      - ./scoring.py:/benchmark/scoring.py:ro
     command: [run, parakeet]
 
   cohere:

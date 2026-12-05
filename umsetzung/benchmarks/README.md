@@ -1,6 +1,6 @@
 # STT-Benchmark mit Docker Compose
 
-Einmalige Jobs, ein Modell zur Zeit. Nur der Download-Container hat Netzwerkzugriff und sieht keine Aufnahmen. Modellgewichte werden separat und mit festgelegten Revisionen abgelegt. Die Inferenz-Container laufen offline, ohne veröffentlichte Ports und ohne Docker-Socket. Der Host benötigt nur Docker Compose; die Modell-Runtimes werden im Image installiert.
+Einmalige Jobs, ein Modell zur Zeit. Nur der Download-Container hat Netzwerkzugriff und sieht keine Aufnahmen. Modellgewichte werden separat und mit festgelegten Revisionen abgelegt. Die Inferenz-Container laufen offline, ohne veröffentlichte Ports und ohne Docker-Socket. Der Host benötigt nur Docker Compose; die Modell-Runtimes werden im Image installiert. `scoring.py` enthält die gemeinsame WER-Normalisierung, `tests/` ausschließlich schnelle Tests ohne Modellgewichte.
 
 ## Eingaben
 

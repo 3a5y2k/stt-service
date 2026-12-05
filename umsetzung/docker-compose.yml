@@ -6,14 +6,14 @@ services:
     ports:
       - "${SPEAKER_API_BIND:-0.0.0.0}:${SPEAKER_API_PORT:-9010}:9000"
     volumes:
-      - ./pilot/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./service/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     networks: [zugang, offline]
     depends_on:
       analyse:
         condition: service_healthy
 
   analyse:
-    build: ./pilot
+    build: ./service
     image: sprecheranalyse:0.5.0-nemotron3-live
     init: true
     environment:
@@ -59,7 +59,7 @@ services:
       PYANNOTE_METRICS_ENABLED: '0'
     volumes:
       - ./modelle:/models
-      - ./pilot/modelle.py:/setup.py:ro
+      - ./service/modelle.py:/setup.py:ro
 
 networks:
   zugang:

@@ -70,19 +70,19 @@ Proben sind manuell freizugebende, überlappungsfreie Ausschnitte (2–12 s, hö
 
 **Live-Vorrang auf CPU und GPU:** Modellladen, Sprechertrennung und Transkription für den Stream kommen vor wartenden Datei- und Profilaufträgen. Innerhalb jeder Prioritätsstufe gilt die Eingangsreihenfolge. Bereits laufende Inferenz wird nicht unterbrochen und belegt ihren Platz auch dann bis zum Ende, wenn der Aufrufer abbricht. Bei einem dauerhaft ausgelasteten Stream können Datei-Jobs länger warten; es gibt keine garantierte maximale Wartezeit.
 
-Der [Mischlasttest](pilot/mixed_latency.py) misst einen 30-s-Stream allein und anschließend mit fünf gleichzeitigen Uploads (je 12 s Audio, gestartet bei Sekunde 4). Er erwartet das Compose-Standardlimit von vier Datei-Jobs. Nur gegen eine Testinstanz ausführen: Der Test legt Datei-Jobs an.
+Der [Mischlasttest](tools/mixed_latency.py) misst einen 30-s-Stream allein und anschließend mit fünf gleichzeitigen Uploads (je 12 s Audio, gestartet bei Sekunde 4). Er erwartet das Compose-Standardlimit von vier Datei-Jobs. Nur gegen eine Testinstanz ausführen: Der Test legt Datei-Jobs an.
 
 **CPU-Messung mit vier angenommenen Datei-Jobs:** Vorher kam der erste Text nach 24,94 s, mit Vorrang nach 25,30 s. Der Median nach Blockende lag bei 14,50 bzw. 14,97 s. In diesem Szenario brachte der Vorrang also keinen messbaren Gewinn. Alle vier Jobs wurden fertig; der fünfte Upload erhielt HTTP 503, ein zweiter Stream `busy`.
 
 ```bash
 ffmpeg -i Meeting.mp3 -t 30 -ar 16000 -ac 1 -f s16le input.pcm
-python3 umsetzung/pilot/mixed_latency.py input.pcm messwerte.json --base http://127.0.0.1:9012
+python3 umsetzung/tools/mixed_latency.py input.pcm messwerte.json --base http://127.0.0.1:9012
 ```
 
 Beispieltest (Host mit FFmpeg und Python-Paket `websockets`):
 
 ```bash
-python3 umsetzung/pilot/live_test.py Meeting.mp3
+python3 umsetzung/tools/live_test.py Meeting.mp3
 ```
 
 Die blockweise Verarbeitung liefert bereits während der Aufnahme Ergebnisse, kann aber Wörter an Blockgrenzen abschneiden oder Sprecherlabels aufteilen. Als `null` ausgegebene Labels sind nicht sicher zuzuordnen. Für verbindliche Ergebnisse den Datei-Job verwenden.
@@ -101,4 +101,15 @@ Auf denselben 180 Sekunden von `Meeting.mp3`:
 
 Mit 3-Sekunden-Blöcken lag der Median nach Blockende in allen drei Minuten bei rund 1,3 Sekunden, ohne wachsenden Rückstand. `seconds=3` ist für niedrige Latenz bereits nutzbar. Standard bleibt 6 Sekunden, bis auch die **Textqualität** mit kürzeren Blöcken geprüft ist.
 
-[`live_speaker_compare.py`](pilot/live_speaker_compare.py) vergleicht gespeicherte Stream-Ereignisse mit einer Datei-Diarisierung (`[start, end, label]` je Zeile in einer JSON-Liste). Es ordnet Labels eins zu eins zu und zählt nur vergleichbare Zeit mit genau einem Referenz- und einem Live-Label. Fehlende, unklare und überlappende Zeit wird separat ausgewiesen. Die Prozentzahl ist ein **Vergleich mit dem Dateilauf**, keine Erkennungsgenauigkeit gegen manuell annotierte Sprecher.
+[`live_speaker_compare.py`](tools/live_speaker_compare.py) vergleicht gespeicherte Stream-Ereignisse mit einer Datei-Diarisierung (`[start, end, label]` je Zeile in einer JSON-Liste). Es ordnet Labels eins zu eins zu und zählt nur vergleichbare Zeit mit genau einem Referenz- und einem Live-Label. Fehlende, unklare und überlappende Zeit wird separat ausgewiesen. Die Prozentzahl ist ein **Vergleich mit dem Dateilauf**, keine Erkennungsgenauigkeit gegen manuell annotierte Sprecher.
+
+## Tests
+
+Die Unit-Tests sind vom Laufzeitcode und von den ressourcenintensiven Benchmarks getrennt:
+
+```bash
+python3 -m unittest discover -s umsetzung/tests -v
+python3 -m unittest discover -s umsetzung/benchmarks/tests -v
+```
+
+Tests mit PyTorch, pyannote oder GPU-Abhängigkeiten im gebauten STT- bzw. Benchmark-Container ausführen. Modellgewichte, Aufnahmen und erzeugte Ergebnisse gehören nicht ins Repository.
