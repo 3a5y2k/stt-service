@@ -6,6 +6,11 @@
 *.key
 
 # Local audio, model weights and generated data
+/models/
+/ui/secrets/
+/benchmarks/models/
+/benchmarks/data/
+/benchmarks/results/
 *.mp3
 *.mp4
 *.wav
@@ -18,3 +23,6 @@
 *.sqlite*
 exchange/
 __pycache__/
+*.pyc
+.pytest_cache/
+.coverage

@@ -1,0 +1,42 @@
+name: stt-asr-benchmark
+
+x-whisper: &whisper
+  image: "${BENCH_WHISPER_IMAGE:-diarization-service-api:local}"
+  network_mode: none
+  user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+  mem_limit: 28g
+  healthcheck: {disable: true}
+  environment: &env
+    PYTHONPATH: /workspace
+    MPLCONFIGDIR: /tmp/matplotlib
+    HF_HUB_OFFLINE: '1'
+    DEFAULT_MODEL: /whisper/whisper-large-v3
+    OMP_NUM_THREADS: ${BENCH_THREADS:-6}
+    BENCH_THREADS: ${BENCH_THREADS:-6}
+  volumes:
+    - "${BENCH_WHISPER_MODELS:-../models}:/whisper:ro"
+    - "${BENCH_DATA:-./data}:/data:ro"
+    - "${BENCH_RESULTS:-./results}:/results"
+    - ./runner.py:/benchmark/runner.py:ro
+    - ./scoring.py:/benchmark/scoring.py:ro
+  entrypoint: [python3, /benchmark/runner.py]
+  command: [run, whisper]
+
+services:
+  benchmark:
+    <<: *whisper
+    gpus: all
+    environment:
+      <<: *env
+      DEVICE: cuda
+      COMPUTE_TYPE: float16
+      BATCH_SIZE: '4'
+
+  benchmark-cpu:
+    <<: *whisper
+    environment:
+      <<: *env
+      BENCH_CPU: '1'
+      DEVICE: cpu
+      COMPUTE_TYPE: int8
+      BATCH_SIZE: '2'

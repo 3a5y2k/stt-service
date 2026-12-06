@@ -1,0 +1,94 @@
+name: diarization-service
+
+services:
+  gateway:
+    image: nginx:alpine
+    ports:
+      - "${API_BIND:-0.0.0.0}:${API_PORT:-9010}:9000"
+    volumes:
+      - ./api/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      frontend:
+        aliases: [diarization-api]
+      backend: {}
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  backend:
+    build: ./api
+    image: diarization-service-api:local
+    init: true
+    environment:
+      DEVICE: cpu
+      ALIGN_DEVICE: cpu
+      COMPUTE_TYPE: int8
+      BATCH_SIZE: '2'
+      GPU_CONCURRENCY: '1'
+      MAX_LOADED_MODELS: '1'
+      DEFAULT_MODEL: /models/whisper-large-v3
+      PRELOAD_MODEL: /models/whisper-large-v3
+      CACHE_DIR: /models/align
+      HF_HUB_OFFLINE: '1'
+      PYANNOTE_METRICS_ENABLED: '0'
+      DIARIZE_ON_ERROR: fail
+      RESEGMENT_BY_SPEAKER: 'true'
+      JOB_DIR: /jobs
+      JOB_TTL_SECONDS: '432000'
+      JOB_RESULT_TTL_SECONDS: '432000'
+      MAX_ASYNC_JOBS: '4'
+      MAX_AUDIO_SECONDS: '7200'
+      MAX_FILE_SIZE_MB: '500'
+      OMP_NUM_THREADS: ${OMP_NUM_THREADS:-8}
+      STT_API_TOKEN: ${STT_API_TOKEN:-}
+    volumes:
+      - ./models:/models:ro
+      - jobs:/jobs
+      - profiles:/profiles
+    networks: [backend]
+    healthcheck:
+      test: [CMD, python3, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/health', timeout=3).close()"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  ui:
+    build: ./ui
+    image: diarization-service-ui:local
+    ports:
+      - "${UI_BIND:-0.0.0.0}:${UI_PORT:-9011}:8000"
+    environment:
+      STT_URL: http://diarization-api:9000
+      STT_ALLOWED_URLS: ${STT_ALLOWED_URLS:-}
+      STT_TOKEN: ${STT_API_TOKEN:-}
+    networks: [frontend]
+    depends_on:
+      gateway:
+        condition: service_started
+    volumes:
+      - ui-data:/data
+      - ./ui/secrets/users.json:/run/secrets/users.json:ro
+
+  model-download:
+    profiles: [setup]
+    image: learnedmachine/whisperx-asr-service:0.5.0-blackwell@sha256:58a95ccbacdfbbe6c30e0b7d620338929d4a071dd824f8693b98bb8b1f03e10c
+    entrypoint: [python3, /setup.py]
+    network_mode: bridge
+    user: '${HOST_UID:-1000}:${HOST_GID:-1000}'
+    environment:
+      HF_HOME: /tmp/huggingface
+      PYANNOTE_METRICS_ENABLED: '0'
+    volumes:
+      - ./models:/models
+      - ./api/download_models.py:/setup.py:ro
+
+networks:
+  frontend:
+  backend:
+    internal: true
+
+volumes:
+  jobs:
+  profiles:
+  ui-data:

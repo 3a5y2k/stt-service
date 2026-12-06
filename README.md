@@ -1,21 +1,46 @@
-# STT Service
+# Diarization Service
 
-Lokaler Transkriptionsdienst per Docker Compose: Datei-Jobs mit Zeitmarken und Sprecherlabels, optionale Sprecherprofile und WebSocket-Livestreaming ohne Datenbankabgleich.
+Lokale Transkription deutsch- und englischsprachiger Aufnahmen mit Wortzeitmarken, Sprechertrennung, freiwilligen Stimmprofilen und WebSocket-Streaming. API und STT Studio werden gemeinsam über Docker Compose betrieben; für die laufende Inferenz sind keine Cloud-Dienste erforderlich.
 
-- [Installation, Konfiguration und API-Beispiele](umsetzung/README.md)
-- [Beispielkonfiguration ohne Zugangsdaten](umsetzung/.env.example)
-- [Anforderungen und Roadmap](anforderungen/README.md)
-- [Drittkomponenten und Modelllizenzen](umsetzung/NOTICE.md)
-- [Reproduzierbare ASR-Benchmarks](umsetzung/benchmarks/README.md)
-
-## Verzeichnisstruktur
+## Repository
 
 | Pfad | Inhalt |
 |---|---|
-| `umsetzung/service/` | Code und Image für den laufenden API-Dienst |
-| `umsetzung/tools/` | Manuelle Last-, Live- und Vergleichswerkzeuge |
-| `umsetzung/tests/` | Schnelle Unit-Tests des Dienstes |
-| `umsetzung/benchmarks/` | Isolierte Modellvergleiche, Scoring und Benchmark-Tests |
-| `docs/` | Architektur- und Fachkonzept |
+| `api/` | Backend-Erweiterungen, Authentifizierung und Container-Build |
+| `ui/` | STT Studio mit Login, Jobverwaltung und Annotation |
+| `benchmarks/` | isolierte ASR-Vergleiche und Scoring |
+| `tests/` | schnelle API-Unit-Tests |
+| `tools/` | Live-, Last- und Diagnosewerkzeuge |
+| `docs/` | Anforderungen, Architektur, Betrieb, Sicherheit und Messergebnisse |
+| `compose.yml` | lokaler CPU-Standard mit API und UI |
+| `compose.gpu.yml` | optionale GPU-Erweiterung |
+| `compose.prod.yml` | CPU-Produktion mit Token und Ressourcenlimits |
 
-Die markierte Version **v0.1.0** bleibt der ursprüngliche lokale Pilot. Neuere Änderungen werden über die Commit-Historie nachvollzogen. Das API-Gateway bindet standardmäßig an `0.0.0.0`; für lokalen Betrieb kann die Bearer-Authentifizierung deaktiviert bleiben. Der Traefik-Produktions-Override verlangt `STT_API_TOKEN`, entfernt den Host-Port und trennt `stt-frontend` vom internen Netz `stt-backend`. Für reinen Loopback-Betrieb `SPEAKER_API_BIND=127.0.0.1` setzen.
+## Schnellstart
+
+```bash
+cp .env.example .env
+mkdir -p models ui/secrets
+python3 ui/users.py admin admin
+
+HOST_UID=$(id -u) HOST_GID=$(id -g) \
+  docker compose --profile setup run --rm -e HF_TOKEN model-download
+
+docker compose up -d --build
+```
+
+- API: <http://127.0.0.1:9010>
+- UI: <http://127.0.0.1:9011>
+
+Für Produktion und Modellbeschaffung siehe [Betrieb](docs/operations.md) und [Produktionsbetrieb](docs/production.md).
+
+## Dokumentation
+
+- [Anforderungen und aktueller Status](docs/requirements.md)
+- [Architektur](docs/architecture.md)
+- [API](docs/api.md)
+- [STT Studio](docs/ui.md)
+- [Sicherheit und Datenschutz](docs/security.md)
+- [Tests](docs/testing.md)
+- [Benchmark-Ergebnisse](docs/benchmarks/asr.md)
+- [Lizenzen](docs/licenses.md)

@@ -1,0 +1,5 @@
+/models/
+/data/
+/results/
+/.env
+/__pycache__/

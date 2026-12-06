@@ -1,0 +1,6 @@
+*
+!requirements.txt
+!server.py
+!media_import.py
+!web/
+!web/**

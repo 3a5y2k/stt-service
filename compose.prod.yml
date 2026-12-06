@@ -1,0 +1,25 @@
+services:
+  backend:
+    environment:
+      DEVICE: cpu
+      ALIGN_DEVICE: cpu
+      COMPUTE_TYPE: int8
+      BATCH_SIZE: '2'
+      OMP_NUM_THREADS: ${OMP_NUM_THREADS:-8}
+      STT_API_TOKEN: ${STT_API_TOKEN:?STT_API_TOKEN muss gesetzt sein}
+    cpus: ${STT_CPUS:-8}
+    mem_limit: ${STT_MEMORY_LIMIT:-28g}
+    mem_reservation: ${STT_MEMORY_RESERVATION:-12g}
+    shm_size: 1g
+    restart: unless-stopped
+
+  gateway:
+    restart: unless-stopped
+
+  ui:
+    environment:
+      STT_TOKEN: ${STT_API_TOKEN:?STT_API_TOKEN muss gesetzt sein}
+    cpus: ${UI_CPUS:-2}
+    mem_limit: ${UI_MEMORY_LIMIT:-1500m}
+    mem_reservation: 256m
+    restart: unless-stopped

@@ -1,0 +1,37 @@
+name: stt-asr-benchmark
+
+x-cpu: &cpu
+  network_mode: none
+  mem_limit: 28g
+  healthcheck: {disable: true}
+  user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+  environment:
+    BENCH_CPU: '1'
+    BENCH_THREADS: ${BENCH_THREADS:-6}
+    HF_HOME: /tmp/hf
+    HF_HUB_OFFLINE: '1'
+    TRANSFORMERS_OFFLINE: '1'
+  volumes:
+    - "${BENCH_MODELS:-./models}:/models:ro"
+    - "${BENCH_DATA:-./data}:/data:ro"
+    - "${BENCH_RESULTS:-./results}:/results"
+    - ./scoring.py:/benchmark/scoring.py:ro
+
+services:
+  qwen:
+    <<: *cpu
+    image: stt-asr-bench-transformers:local
+    build: {context: ., dockerfile: Dockerfile.gpu}
+    command: [run, qwen]
+
+  voxtral:
+    <<: *cpu
+    image: stt-asr-bench-transformers:local
+    build: {context: ., dockerfile: Dockerfile.gpu}
+    command: [run, voxtral]
+
+  granite:
+    <<: *cpu
+    image: stt-asr-bench-granite:local
+    build: {context: ., dockerfile: Dockerfile.granite}
+    command: [run, granite]
