@@ -18,4 +18,4 @@ Lokaler Transkriptionsdienst per Docker Compose: Datei-Jobs mit Zeitmarken und S
 | `umsetzung/benchmarks/` | Isolierte Modellvergleiche, Scoring und Benchmark-Tests |
 | `docs/` | Architektur- und Fachkonzept |
 
-Die markierte Version **v0.1.0** bleibt der ursprüngliche lokale Pilot. Neuere Änderungen werden über die Commit-Historie nachvollzogen. Das API-Gateway bindet standardmäßig an `0.0.0.0`, hat aber keine Client-Authentifizierung und darf deshalb nicht direkt ins Internet weitergeleitet werden. Für reinen Loopback-Betrieb `SPEAKER_API_BIND=127.0.0.1` setzen.
+Die markierte Version **v0.1.0** bleibt der ursprüngliche lokale Pilot. Neuere Änderungen werden über die Commit-Historie nachvollzogen. Das API-Gateway bindet standardmäßig an `0.0.0.0`; für lokalen Betrieb kann die Bearer-Authentifizierung deaktiviert bleiben. Der Traefik-Produktions-Override verlangt `STT_API_TOKEN`, entfernt den Host-Port und trennt `stt-frontend` vom internen Netz `stt-backend`. Für reinen Loopback-Betrieb `SPEAKER_API_BIND=127.0.0.1` setzen.

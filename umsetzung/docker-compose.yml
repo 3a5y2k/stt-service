@@ -37,6 +37,7 @@ services:
       MAX_AUDIO_SECONDS: '7200'
       MAX_FILE_SIZE_MB: '500'
       OMP_NUM_THREADS: '8'
+      STT_API_TOKEN: ${STT_API_TOKEN:-}
     volumes:
       - ./modelle:/models:ro
       - jobs:/jobs

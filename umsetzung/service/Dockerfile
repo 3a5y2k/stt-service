@@ -3,7 +3,7 @@ FROM learnedmachine/whisperx-asr-service:0.5.0-blackwell@sha256:58a95ccbacdfbbe6
 RUN python3 -m pip install --no-cache-dir --no-deps \
     librosa==0.11.0 numba==0.63.1 llvmlite==0.46.0 pooch==1.9.0 \
     soxr==1.1.0 lazy-loader==0.6 msgpack==1.2.4 decorator==5.3.2
-COPY nemotron_diarize.py sprecherprofile.py erweiterungen.py /workspace/app/
+COPY nemotron_diarize.py sprecherprofile.py erweiterungen.py api_auth.py /workspace/app/
 COPY inference_queue.py /workspace/app/queue.py
 COPY offline_patch.py /tmp/offline_patch.py
 RUN python3 /tmp/offline_patch.py

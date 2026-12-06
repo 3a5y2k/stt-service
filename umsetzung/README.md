@@ -28,7 +28,7 @@ Zum Zurückschalten auf CPU wieder nur die Hauptdatei verwenden. Port, API und D
 
 Für eine frische Installation benötigt der Modell-Setup-Job Zugriff auf das WeSpeaker-Embedding von pyannote Community-1. Akzeptiere die Bedingungen auf Hugging Face und übergib einen Lesetoken aus der Shell mit `run --rm -e HF_TOKEN modelle`. Die [Beispielkonfiguration](.env.example) enthält keine Schlüssel. Für einen anderen Port `SPEAKER_API_PORT` exportieren oder Compose explizit mit `--env-file umsetzung/.env` starten.
 
-Das API-Gateway lauscht standardmäßig auf `0.0.0.0:9010` und hat keine Client-Authentifizierung. Nur in einem vertrauenswürdigen Netz betreiben, nicht direkt ins Internet weiterleiten. Mit `SPEAKER_API_BIND=127.0.0.1` bleibt es lokal; `SPEAKER_API_PORT` ändert den Port. Die Analyse läuft in einem internen Netz, lädt Modelle aus `umsetzung/modelle/` und erhält keinen Hugging-Face-Token. Vorbereitet sind Wortzeitmarken für Deutsch und Englisch. Für den Pilot gelten die nativen WhisperX-Routen:
+Das API-Gateway lauscht standardmäßig auf `0.0.0.0:9010`. Ohne `STT_API_TOKEN` bleibt die Authentifizierung für lokale Entwicklung deaktiviert; mit gesetztem Wert benötigen alle HTTP-Routen außer `/health` den Header `Authorization: Bearer …`. Auch WebSocket-Clients müssen diesen Header beim Handshake senden. Mit `SPEAKER_API_BIND=127.0.0.1` bleibt der Host-Port lokal; `SPEAKER_API_PORT` ändert ihn. Die Analyse läuft in einem internen Netz, lädt Modelle aus `umsetzung/modelle/` und erhält keinen Hugging-Face-Token. Vorbereitet sind Wortzeitmarken für Deutsch und Englisch. Für den Pilot gelten die nativen WhisperX-Routen:
 
 ```bash
 curl -fsS http://127.0.0.1:9010/health
@@ -36,6 +36,37 @@ curl -fsS -F 'audio_file=@aufnahme.wav' 'http://127.0.0.1:9010/jobs?language=de'
 curl -fsS http://127.0.0.1:9010/jobs/JOB_ID
 curl -fsS http://127.0.0.1:9010/jobs/JOB_ID/result
 ```
+
+## CPU-Produktion mit Traefik
+
+`compose.prod.yml` startet die API ohne Host-Port unter `diarization-service.ki.cyberamt.de`. Traefik und API-Gateway teilen `stt-frontend`; nur Gateway und Analyse teilen das interne Netz `stt-backend`. Der Analysecontainer bleibt dadurch von Traefik und der UI getrennt. Das externe Netz einmalig anlegen und auch den Traefik-Container damit verbinden:
+
+```bash
+docker network create stt-frontend
+docker network connect stt-frontend traefik  # nur falls Traefik noch nicht Mitglied ist
+```
+
+In `umsetzung/.env` mindestens einen zufälligen Token setzen:
+
+```dotenv
+STT_API_TOKEN=<Ausgabe von: openssl rand -hex 32>
+STT_CPUS=8
+STT_MEMORY_LIMIT=28g
+STT_MEMORY_RESERVATION=12g
+OMP_NUM_THREADS=8
+```
+
+Dann ohne GPU-Override starten:
+
+```bash
+docker compose --env-file umsetzung/.env \
+  -f umsetzung/docker-compose.yml -f umsetzung/compose.prod.yml up -d --build
+curl -fsS https://diarization-service.ki.cyberamt.de/health
+curl -fsS -H "Authorization: Bearer $STT_API_TOKEN" \
+  https://diarization-service.ki.cyberamt.de/v1/speakers
+```
+
+Der Produktions-Override verlangt den Token, setzt CPU/INT8, begrenzt den Analysecontainer standardmäßig auf acht CPUs und 28 GiB RAM und veröffentlicht keinen unverschlüsselten Host-Port. `/health` bleibt absichtlich ohne Token für Docker und Traefik erreichbar.
 
 Der Jobstatus lautet bei erfolgreichem Abschluss `done`. Sprecherlabels sind anonym. Der Pilot liefert den nativen WhisperX-Output; eine separate Überlappungsspur und die eigenen `/v1/transcription-jobs`-Routen sind noch nicht Teil dieses Compose-Dienstes.
 

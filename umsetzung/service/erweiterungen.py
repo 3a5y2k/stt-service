@@ -21,6 +21,7 @@ from pydantic import BaseModel, StringConstraints
 from typing import Annotated
 
 from app import jobs as jobs_mod, pipeline
+from app.api_auth import authorized
 from app.queue import run_in_queue, run_live_in_queue
 from app.nemotron_diarize import NemotronStream
 from app.sprecherprofile import RATE, VERSION, db, embed, embedding_windows, enroll, rank
@@ -295,8 +296,11 @@ def live_block(pcm, turns, language, hotwords):
 @router.websocket('/v1/transcription-streams/live')
 async def live(ws: WebSocket, seconds: int = Query(6, ge=3, le=8),
                language: str = Query('de', pattern='^(de|en)$'), hotwords: str = Query('', max_length=300)):
-    # This is a loopback pilot, not a browser cross-origin API.
-    if ws.headers.get('origin') not in (None, 'http://' + ws.headers.get('host', '')):
+    if not authorized(ws.headers.get('authorization')):
+        await ws.close(code=1008, reason='API token required')
+        return
+    host = ws.headers.get('host', '')
+    if ws.headers.get('origin') not in (None, 'http://' + host, 'https://' + host):
         await ws.close(code=1008)
         return
     await ws.accept()

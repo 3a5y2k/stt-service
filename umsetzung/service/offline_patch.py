@@ -89,7 +89,11 @@ for old, new in (
         result["_profile_vectors"] = embedding_windows(audio, result.get("_speaker_turns", []), interval)
     return result, embeddings'''),
     ('        hotwords=params.get("hotwords"),', '        hotwords=params.get("hotwords"),\n        match_speakers=params.get("match_speakers", False),\n        match_interval=params.get("match_interval"),'),
-    ('app.include_router(models_router)', 'app.include_router(models_router)\nfrom app.erweiterungen import router as extensions_router\napp.include_router(extensions_router)'),
+    ('app.include_router(models_router)', '''app.include_router(models_router)
+from app.erweiterungen import router as extensions_router
+app.include_router(extensions_router)
+from app.api_auth import install as install_api_auth
+install_api_auth(app)'''),
 ):
     if source.count(old) != 1:
         raise RuntimeError("Pinned upstream job API changed; review extension patch")
